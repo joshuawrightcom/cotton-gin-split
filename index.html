@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>Order Split</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Order Split">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#ffffff">
+<style>
+/* VOICE  a buyer's working tool: quiet, exact, fast to scan on a show floor
+   IDEA   The Cotton Gin's paper order split sheet, made live
+   PICTURE the split grid itself: stock above, last sale between, the order line below
+   COLOUR white paper, near-black ink, Cotton Gin red for the one action, yellow for typed quantities
+   TYPE   system sans with tabular figures; LAYOUT top bar, order details, toolbar, one scrolling grid */
+:root{color-scheme:light;--paper:#ffffff;--ink:#17181b;--muted:#6b6f76;--line:#dcdde0;--rule:#2b2d31;--stock:#f2f3f4;--date:#fafafa;
+  --qty:#e8eef7;--hl:#ffe680;--hlb:#d9b800;--negbg:#fde2e1;--neg:#c00000;--amber:#fff1cc;--note:#7a4b00;--red:#e54c56;--redink:#c2323d;
+  --head:#2f3136;--focus:rgba(229,76,86,.55);--overbg:rgba(229,76,86,.07);--extra:#f3f6fb}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--paper:#141518;--ink:#ececef;--muted:#9a9ea6;--line:#30333a;--rule:#c9cbd0;
+  --stock:#1d1f23;--date:#18191c;--qty:#1c2736;--hl:#5c4c0c;--hlb:#a88d1c;--negbg:#4a1f22;--neg:#ff8f8f;--amber:#45380f;--note:#e6b866;
+  --redink:#ff7b84;--head:#0c0d0f;--extra:#191d24}}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;
+  font-variant-numeric:tabular-nums;-webkit-text-size-adjust:100%;overflow:hidden}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+.btn{min-height:40px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--paper);font-weight:600;white-space:nowrap}
+.btn.primary{background:var(--red);border-color:var(--red);color:#fff}
+.btn:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--focus);outline-offset:1px}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.app{display:flex;flex-direction:column;height:100vh;height:100dvh;padding-top:env(safe-area-inset-top)}
+.top{display:flex;align-items:center;gap:14px;padding:10px max(16px,env(safe-area-inset-left));border-bottom:1px solid var(--line)}
+.top img{width:46px;height:auto}
+.top .who{flex:1;display:flex;flex-direction:column}
+.top .vname{font-size:20px;font-weight:700;border:0;background:transparent;padding:0;width:100%;max-width:420px}
+.top .sub{font-size:13px;color:var(--muted)}
+.top .acts{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+.saved{font-size:12px;color:var(--muted);margin-right:4px}
+.menu{position:relative}
+.menu .list{position:absolute;right:0;top:46px;z-index:30;background:var(--paper);border:1px solid var(--line);border-radius:12px;
+  box-shadow:0 10px 30px rgb(0 0 0/.18);min-width:220px;padding:6px}
+.menu .list button{display:block;width:100%;text-align:left;border:0;background:none;padding:10px 12px;border-radius:8px}
+.menu .list button:hover{background:var(--stock)}
+</style>
+<div class="app">
+<header class="top">
+  <img src="logo.png" alt="The Cotton Gin">
+  <div class="who" id="whoHome"><strong style="font-size:20px">Order Split</strong><span class="sub">The Cotton Gin · buying tool</span></div>
+  <div class="who" id="whoSheet" hidden>
+    <input class="vname" id="vendorName" aria-label="Vendor name" autocomplete="off">
+    <span class="sub" id="reportSub"></span>
+  </div>
+  <div class="acts" id="sheetActs" hidden>
+    <span class="saved" id="saved"></span>
+    <button class="btn primary" id="exportPdf">Export PDF</button>
+    <button class="btn" id="exportXlsx">Excel</button>
+    <div class="menu"><button class="btn" id="menuBtn" aria-haspopup="true" aria-expanded="false">More</button>
+      <div class="list" id="menuList" hidden>
+        <button id="saveDraftFile">Save draft file…</button>
+        <button id="startOver">Clear all quantities</button>
+        <button id="closeSheet">Close (back to start)</button>
+      </div></div>
+  </div>
+</header>
+
+<style>
+.home{flex:1;overflow:auto;padding:28px max(5vw,16px) 40px}
+.home .wrap{max-width:860px;margin:0 auto;display:grid;gap:22px}
+.drop{border:2px dashed var(--line);border-radius:18px;padding:34px 24px;text-align:center;display:grid;gap:12px;justify-items:center}
+.drop.over{border-color:var(--red);background:var(--overbg)}
+.drop h1{margin:0;font-size:30px;line-height:1.1}
+.drop p{margin:0;color:var(--muted);max-width:560px}
+.drop .btn{min-height:50px;font-size:17px;padding:0 24px}
+.prog{width:min(420px,100%);height:8px;border-radius:8px;background:var(--stock);overflow:hidden}
+.prog i{display:block;height:100%;width:0;background:var(--red)}
+.pill{display:inline-flex;gap:6px;align-items:center;font-size:13px;color:var(--muted)}
+.pill b{width:8px;height:8px;border-radius:50%;background:#9aa0a6}.pill.ok b{background:#2e9d57}
+.card{border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.card h2{margin:0;padding:12px 16px;font-size:16px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:12px;align-items:center}
+.drafts{width:100%;border-collapse:collapse}
+.drafts td,.drafts th{padding:10px 16px;border-bottom:1px solid var(--line);text-align:left;font-size:14px}
+.drafts th{font-size:12px;color:var(--muted);font-weight:600}
+.drafts td.n{text-align:right;white-space:nowrap}
+.drafts tr:last-child td{border-bottom:0}
+.empty{padding:16px;color:var(--muted);font-size:14px}
+.install{font-size:14px;color:var(--muted);line-height:1.5}
+.install b{color:var(--ink)}
+.linkbtn{border:0;background:none;color:var(--redink);font-weight:600;padding:6px 0}
+</style>
+<main class="home" id="home">
+  <div class="wrap">
+    <section class="drop" id="drop">
+      <h1>Open an inventory report</h1>
+      <p>Choose a vendor's Restocking List PDF. The split sheet builds right here: nothing is uploaded, and it works without internet once installed.</p>
+      <label class="btn primary" style="display:inline-flex;align-items:center">Choose PDF…<input type="file" id="pdfInput" accept="application/pdf,.pdf" hidden></label>
+      <div id="progWrap" hidden style="display:grid;gap:6px;justify-items:center;width:100%"><div class="prog"><i id="progBar"></i></div><span class="pill" id="progText"></span></div>
+      <span class="pill" id="offline"><b></b><span>Checking offline readiness…</span></span>
+    </section>
+    <section class="card">
+      <h2><span>Splits saved on this device</span><label class="linkbtn">Open a draft file…<input type="file" id="draftInput" accept=".json,application/json" hidden></label></h2>
+      <div id="draftList"><div class="empty">No saved splits yet.</div></div>
+    </section>
+    <p class="install" id="installHint"><b>Install for no-signal use:</b> on iPad, tap Share → Add to Home Screen. On a Mac in Safari, choose File → Add to Dock. Open it once while online, then use the installed app: splits are saved inside it.</p>
+  </div>
+</main>
+
+<style>
+.sheet{flex:1;display:flex;flex-direction:column;min-height:0}
+.details{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px 14px;padding:10px max(16px,env(safe-area-inset-left));border-bottom:1px solid var(--line)}
+.details label{display:grid;gap:3px;font-size:12px;color:var(--muted);font-weight:600}
+.details input,.details select{font-size:16px;min-height:38px;border:1px solid var(--line);border-radius:8px;padding:0 10px;background:var(--paper);color:var(--ink);font-weight:500}
+.details .wide{grid-column:span 2}
+.tools{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;padding:8px max(16px,env(safe-area-inset-left));border-bottom:1px solid var(--line)}
+.tools input[type=search]{font-size:16px;min-height:38px;border:1px solid var(--line);border-radius:8px;padding:0 10px;width:220px;background:var(--paper)}
+.tools select{font-size:15px;min-height:38px;border:1px solid var(--line);border-radius:8px;padding:0 8px;background:var(--paper)}
+.tools label.chk{display:flex;gap:6px;align-items:center;font-size:14px}
+.tools label.chk input{width:18px;height:18px;accent-color:var(--red)}
+.tools .hid{font-size:13px;color:var(--muted)}
+.totals{margin-left:auto;display:flex;gap:12px;align-items:baseline;font-size:14px;white-space:nowrap}
+.totals span{color:var(--muted)}.totals b{color:var(--ink)}
+.totals .big{font-size:18px}
+.toggle{border:0;background:none;color:var(--redink);font-weight:600;font-size:14px;padding:4px 0}
+</style>
+<section class="sheet" id="sheet" hidden>
+  <div class="details" id="details">
+    <label>PO#<input id="f_po" autocomplete="off"></label>
+    <label>By<input id="f_by" autocomplete="off"></label>
+    <label>Order date<input id="f_orderDate" type="date"></label>
+    <label>Ship date<input id="f_shipDate" type="date"></label>
+    <label>Cancel date<input id="f_cancelDate" type="date"></label>
+    <label class="wide">Ship to<select id="f_shipTo"></select></label>
+    <label class="wide">Note<input id="f_note" autocomplete="off"></label>
+  </div>
+  <div class="tools">
+    <button class="toggle" id="detailsToggle" aria-expanded="true">Hide order details</button>
+    <input type="search" id="q" placeholder="Search item, vendor #, description" autocomplete="off">
+    <select id="sort" aria-label="Sort">
+      <option value="report">Report order</option><option value="desc">Description A–Z</option>
+      <option value="ytd">Best sellers this year</option><option value="ly">Best sellers last year</option>
+      <option value="oh">Most on hand</option><option value="recent">Most recent sale</option>
+      <option value="newest">Newest items</option><option value="oldest">Oldest items</option>
+      <option value="ordered">Ordered first</option>
+    </select>
+    <label class="chk"><input type="checkbox" id="hideInactive" checked>Hide no-activity items</label>
+    <label class="chk"><input type="checkbox" id="onlyOrdered">Only ordered</label>
+    <span class="hid" id="hiddenCount"></span>
+    <div class="totals" id="totals"></div>
+  </div>
+
+<style>
+.grid{flex:1;min-height:0;overflow:auto;-webkit-overflow-scrolling:touch;padding-bottom:max(30px,env(safe-area-inset-bottom))}
+table.sp{border-collapse:separate;border-spacing:0;width:max-content;min-width:100%;font-size:13px}
+.sp thead th{position:sticky;z-index:5;background:var(--head);color:#fff;font-weight:700;padding:0 6px;white-space:nowrap}
+.sp thead tr.g th{top:0;height:34px;font-size:13px;line-height:1.1}
+.sp thead tr.g th small{display:block;font-weight:500;opacity:.8;font-size:11px}
+.sp thead tr.c th{top:34px;height:24px;font-size:11.5px;background:var(--stock);color:var(--ink);border-bottom:2px solid var(--rule)}
+.sp thead tr.c th.ly{color:var(--muted)}
+.sp td{padding:0 6px;height:24px;border-bottom:1px solid var(--line);white-space:nowrap}
+.sp td.num,.sp thead tr.c th{padding:0 3px}
+.sp col.st{width:32px}.sp col.it{width:92px}.sp col.ds{width:196px}.sp col.rt{width:58px}.sp col.ct{width:70px}.sp col.oo{width:52px}.sp col.fs{width:70px}
+.sp .bs{border-left:2px solid var(--rule)}
+.sp tbody tr.s td{background:var(--stock)}
+.sp tbody tr.s td.num{text-align:center;font-weight:700}
+.sp tbody tr.s td.ly{color:var(--muted);font-weight:400}
+.sp tbody tr.s td.neg{color:var(--neg);background:var(--negbg)}
+.sp td.it{font-weight:700}.sp td.ds{font-weight:700;overflow:hidden;text-overflow:ellipsis;max-width:196px}
+.sp td.ds.rep{background:var(--amber)!important}
+.sp td.r{text-align:right}
+.sp td.cst input{width:58px;font-size:16px;border:1px solid var(--line);border-radius:6px;padding:0 4px;height:21px;text-align:right;background:var(--paper)}
+.sp tbody tr.d td{background:var(--date);height:20px;font-size:12px;border-bottom-color:transparent}
+.sp tbody tr.d td.dt{text-align:center;color:var(--ink)}.sp tbody tr.d td.dt.old{color:var(--muted)}
+.sp td.vi{color:var(--muted)}
+.sp td.nt{color:var(--note);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;max-width:196px;cursor:pointer}
+.sp td.nt.open{white-space:normal;max-width:none}
+.sp td.lab{text-align:right;font-size:11px;color:var(--muted)}
+.sp tbody tr.o td{height:36px;border-bottom:2px solid var(--rule);background:var(--paper)}
+.sp tbody tr.o td.lab{font-size:12.5px;font-weight:700;color:var(--ink)}
+.sp td.in{padding:3px 4px}
+.sp td.in input{width:100%;height:30px;border:1px solid var(--line);border-radius:7px;text-align:center;font-size:16px;font-weight:700;background:var(--paper)}
+.sp td.in input.has{background:var(--hl);border-color:var(--hlb)}
+.sp td.qt{background:var(--qty)!important;text-align:center;font-size:16px;font-weight:800}
+.sp tbody.extra td.ds input,.sp tbody.extra td.it input,.sp tbody.extra td.vi input,.sp tbody.extra td.r input{width:100%;font-size:16px;border:1px solid var(--line);border-radius:6px;height:22px;padding:0 4px;background:var(--paper)}
+.sp tbody.extra tr.s td{background:var(--extra)}
+.more{padding:14px 16px;display:flex;gap:12px;align-items:center;color:var(--muted);font-size:14px}
+.toast{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--paper);
+  padding:10px 16px;border-radius:12px;font-size:14px;z-index:50;max-width:min(92vw,620px);box-shadow:0 8px 24px rgb(0 0 0/.25)}
+.update{position:fixed;right:16px;top:calc(12px + env(safe-area-inset-top));z-index:60}
+@media (max-width:700px){.top .acts .saved{display:none}.totals{margin-left:0}.top img{width:36px}}
+</style>
+  <div class="grid" id="grid">
+    <table class="sp" id="tbl">
+      <colgroup id="cols"></colgroup>
+      <thead id="thead"></thead>
+    </table>
+    <div class="more"><span id="moreText"></span><button class="btn" id="moreBtn" hidden>Show more</button><button class="btn" id="addItem">Add an item not on the report</button></div>
+  </div>
+</section>
+</div>
+<div class="toast" id="toast" hidden></div>
+<button class="btn primary update" id="updateBtn" hidden>New version ready: reload</button>
+
+<script src="vendor/pdf.min.js"></script>
+<script src="parser.js"></script>
+<script src="vendor/jspdf.umd.min.js" defer></script>
+<script src="vendor/jspdf.plugin.autotable.min.js" defer></script>
+<script src="vendor/xlsx.full.min.js" defer></script>
+<script src="app.js" defer></script>
+</body>
+</html>
