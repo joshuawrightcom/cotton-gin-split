@@ -1,6 +1,6 @@
 {
 "use strict";
-const VERSION = "1.0.0";
+const VERSION = "1.1.0";
 const STORES = ["C", "NH", "LH", "D", "SV"];
 const NAMES = { C: "Corolla", NH: "Nags Head", LH: "Lighthouse", D: "Duck", SV: "Sanctuary" };
 const SHIP_TO = [
@@ -125,7 +125,7 @@ async function openPdf(file) {
     toast(`Picked up your saved split from ${clock(existing.savedAt)}.`);
   } else {
     S = {
-      key, vendorNo: rep.vendorNo, printed: rep.printed, fileName: file.name, lines, extra: [], qty: {}, cost: {},
+      key, vendorNo: rep.vendorNo, printed: rep.printed, fileName: file.name, lines, extra: [], qty: {}, cost: {}, notes: {},
       vendorName: settings.vendorNames[rep.vendorNo] || guessName(file.name, rep.vendorNo),
       header: { po: "", by: "", orderDate: today(), shipDate: "", cancelDate: "", shipTo: settings.shipTo || "", note: "" },
       createdAt: Date.now(), savedAt: null,
@@ -155,13 +155,14 @@ $("draftInput").addEventListener("change", async e => {
 
 /* ---------- sheet ---------- */
 function openSheet() {
+  S.notes = S.notes || {};
   order = new Map(S.lines.map((l, i) => [l.key, i]));
   $("home").hidden = true; $("sheet").hidden = false; $("whoHome").hidden = true; $("whoSheet").hidden = false; $("sheetActs").hidden = false;
   $("vendorName").value = S.vendorName;
   $("reportSub").textContent = `#${S.vendorNo}  ·  Restocking List printed ${S.printed}  ·  ${S.lines.length} lines`;
   for (const k of ["po", "by", "orderDate", "shipDate", "cancelDate", "note", "shipTo"]) $("f_" + k).value = S.header[k] || "";
   $("saved").textContent = S.savedAt ? `Saved on this device · ${clock(S.savedAt)}` : "";
-  applyDetails(); view.q = ""; $("q").value = "";
+  applyDetails(); applyTextSize(); view.q = ""; $("q").value = "";
   renderHead(); render(); updateTotals();
 }
 function closeSheet() {
@@ -173,13 +174,13 @@ function closeSheet() {
 function renderHead() {
   let cols = `<col class="it"><col class="ds"><col class="rt"><col class="ct">`;
   for (let i = 0; i < 18; i++) cols += `<col class="st">`;
-  $("cols").innerHTML = cols + `<col class="oo"><col class="fs">`;
+  $("cols").innerHTML = cols + `<col class="fs">`;
   let g = `<tr class="g"><th colspan="4" style="text-align:left">Item</th>`;
   for (const c of STORES) g += `<th colspan="3" class="bs">${c}<small>${NAMES[c]}</small></th>`;
-  g += `<th colspan="3" class="bs">Total</th><th colspan="2"></th></tr>`;
+  g += `<th colspan="3" class="bs">Total</th><th></th></tr>`;
   let h = `<tr class="c"><th>Item #</th><th style="text-align:left">Description</th><th>Retail</th><th>$Cost</th>`;
   for (let i = 0; i < 6; i++) h += `<th class="bs">OH</th><th>YTD</th><th class="ly">LY</th>`;
-  $("thead").innerHTML = g + h + `<th>On order</th><th>First sold</th></tr>`;
+  $("thead").innerHTML = g + h + `<th>First sold</th></tr>`;
 }
 
 const num = (v, cls) => v === undefined || v === null ? `<td class="num ${cls}"></td>` : `<td class="num ${cls}${v < 0 && cls.includes("oh") ? " neg" : ""}">${v}</td>`;
@@ -196,26 +197,27 @@ function itemHTML(l) {
   for (const c of STORES) { const s = l.stores && l.stores[c]; h += num(s && s.oh, "oh bs") + num(s && s.ytd, "ytd") + num(s && s.ly, "ly"); }
   if (x) h += `<td class="num bs"></td><td class="num"></td><td class="num"></td>`;
   else { const t = tot(l); h += num(t.oh, "oh bs") + num(t.ytd, "ytd") + num(t.ly, "ly"); }
-  h += `<td class="r">${l.onOrder || ""}</td><td class="r">${fmtDate(l.firstSale)}</td></tr>`;
-  // last-sold row
-  h += `<tr class="d"><td class="vi">${x ? `<input data-f="vendor" value="${esc(l.vendor)}" placeholder="Vendor item" aria-label="Vendor item">` : esc(l.vendor)}</td>`;
-  h += x ? `<td class="nt">New item · <button class="linkbtn" data-rm="1" style="font-size:12px;padding:0">Remove</button></td>`
-         : `<td class="nt" title="${esc(l.notes)}">${esc(l.notes)}</td>`;
+  h += `<td class="r">${fmtDate(l.firstSale)}</td></tr>`;
+  // last-sold row: vendor item and report flags sit under the description
+  h += `<tr class="d"><td></td>`;
+  h += x ? `<td class="nt"><input data-f="vendor" value="${esc(l.vendor)}" placeholder="Vendor item" aria-label="Vendor item"> <button class="linkbtn" data-rm="1" style="font-size:12px;padding:0">Remove</button></td>`
+         : `<td class="nt" title="${esc("Vendor item " + l.vendor + (l.notes ? ". " + l.notes : ""))}"><span class="vn">${esc(l.vendor)}</span>${l.notes ? ` · <span class="sys">${esc(l.notes)}</span>` : ""}</td>`;
   h += `<td></td><td class="lab">Last sold</td>`;
   for (const c of STORES) {
     const s = l.stores && l.stores[c]; const d = s && s.last;
     h += `<td colspan="3" class="dt bs${d && +d.slice(0, 4) < yr ? " old" : ""}">${fmtDate(d)}</td>`;
   }
-  h += `<td colspan="3" class="bs"></td><td></td><td></td></tr>`;
-  // order row
-  h += `<tr class="o"><td></td><td></td><td></td><td class="lab">Order</td>`;
+  h += `<td colspan="3" class="bs"></td><td></td></tr>`;
+  // order row: the buyer's note fills the space under the item, then one box per store
+  const note = (S.notes && S.notes[l.key]) || "";
+  h += `<tr class="o"><td colspan="3" class="nb"><input class="note${note ? " has" : ""}" value="${esc(note)}" placeholder="Add a note" autocomplete="off" aria-label="Note, ${esc(l.desc)}"></td><td class="lab">Order</td>`;
   const q = S.qty[l.key] || {};
   for (const c of STORES) {
     const v = q[c] || "";
     h += `<td colspan="3" class="in bs"><input class="q${v ? " has" : ""}" data-s="${c}" inputmode="numeric" pattern="[0-9]*" value="${v}" aria-label="${NAMES[c]} quantity, ${esc(l.desc)}"></td>`;
   }
   const lq = lineQty(l.key);
-  return h + `<td colspan="3" class="qt bs">${lq || ""}</td><td></td><td></td></tr></tbody>`;
+  return h + `<td colspan="3" class="qt bs">${lq || ""}</td><td></td></tr></tbody>`;
 }
 
 function visibleLines() {
@@ -223,7 +225,7 @@ function visibleLines() {
   let ls = S.lines.filter(l => {
     if (view.hideInactive && !q && l.activity === "No activity" && !lineQty(l.key)) return false;
     if (view.onlyOrdered && !lineQty(l.key)) return false;
-    if (q && !(l.item.includes(q) || l.vendor.toLowerCase().includes(q) || l.desc.toLowerCase().includes(q))) return false;
+    if (q && !(l.item.includes(q) || l.vendor.toLowerCase().includes(q) || l.desc.toLowerCase().includes(q) || ((S.notes && S.notes[l.key]) || "").toLowerCase().includes(q))) return false;
     return true;
   });
   const idx = l => order.get(l.key) ?? 1e9;
@@ -295,6 +297,11 @@ tbl.addEventListener("input", e => {
     inp.classList.toggle("has", n > 0);
     tb.querySelector("td.qt").textContent = lineQty(key) || "";
     updateTotals(); dirty();
+  } else if (inp.classList.contains("note")) {
+    const v = inp.value;
+    if (v.trim()) S.notes[key] = v; else delete S.notes[key];
+    inp.classList.toggle("has", !!v.trim());
+    dirty();
   } else if (inp.classList.contains("cost")) {
     const v = parseFloat(inp.value.replace(/[^0-9.]/g, ""));
     if (isFinite(v)) S.cost[key] = v; else delete S.cost[key];
@@ -318,13 +325,13 @@ tbl.addEventListener("click", e => {
   const nt = e.target.closest("td.nt");
   if (e.target.dataset.rm) {
     const key = e.target.closest("tbody").dataset.key;
-    S.extra = S.extra.filter(x => x.key !== key); delete S.qty[key]; delete S.cost[key];
+    S.extra = S.extra.filter(x => x.key !== key); delete S.qty[key]; delete S.cost[key]; delete S.notes[key];
     render(); updateTotals(); dirty(); return;
   }
   if (nt && !e.target.closest("button")) nt.classList.toggle("open");
 });
 $("addItem").addEventListener("click", () => {
-  const l = { key: "x" + Date.now(), extra: true, item: "", vendor: "", desc: "", retail: null, cost: null, stores: {}, nLines: 1, line: 1, notes: "", activity: "New item", firstSale: null, onOrder: 0 };
+  const l = { key: "x" + Date.now(), extra: true, item: "", vendor: "", desc: "", retail: null, cost: null, stores: {}, nLines: 1, line: 1, notes: "", activity: "New item", firstSale: null };
   S.extra.push(l); render(); dirty();
   const tb = tbl.querySelector(`tbody[data-key="${l.key}"]`); if (tb) { tb.scrollIntoView({ block: "center" }); tb.querySelector("input").focus(); }
 });
@@ -342,6 +349,15 @@ $("q").addEventListener("input", e => { view.q = e.target.value; clearTimeout(vi
 $("sort").addEventListener("change", e => { view.sort = e.target.value; render(); });
 $("hideInactive").addEventListener("change", e => { view.hideInactive = e.target.checked; render(); });
 $("onlyOrdered").addEventListener("change", e => { view.onlyOrdered = e.target.checked; render(); });
+function applyTextSize() {
+  const z = settings.textSize || 1;
+  document.documentElement.style.setProperty("--z", z);
+  document.querySelectorAll("#tsz button").forEach(b => b.setAttribute("aria-pressed", String(+b.dataset.z === z)));
+}
+$("tsz").addEventListener("click", e => {
+  const b = e.target.closest("button[data-z]"); if (!b) return;
+  settings.textSize = +b.dataset.z; applyTextSize(); saveSettings();
+});
 function applyDetails() {
   $("details").hidden = !settings.detailsOpen;
   $("detailsToggle").textContent = settings.detailsOpen ? "Hide order details" : "Show order details";
@@ -424,8 +440,12 @@ $("exportPdf").addEventListener("click", () => {
   let y = 140;
   if (H.note) { doc.setFontSize(9); doc.text(doc.splitTextToSize(`Note: ${H.note}`, W - 72), 36, y); y += 14; }
   const head = [["Item #", "Vendor Item", "Description", "Retail", "$Cost", "C", "NH", "LH", "D", "SV", "Qty", "$ Total"]];
-  const body = ls.map(l => { const q = S.qty[l.key] || {}, lq = lineQty(l.key), c = lineCost(l);
-    return [l.item, l.vendor, descFor(l), l.retail ? money(l.retail) : "", money(c), ...STORES.map(s => q[s] || ""), lq, money(lq * c)]; });
+  const body = [];
+  ls.forEach(l => { const q = S.qty[l.key] || {}, lq = lineQty(l.key), c = lineCost(l);
+    body.push([l.item, l.vendor, descFor(l), l.retail ? money(l.retail) : "", money(c), ...STORES.map(s => q[s] || ""), lq, money(lq * c)]);
+    const nt = (S.notes[l.key] || "").trim();
+    if (nt) body.push([{ content: `Note: ${nt}`, colSpan: 12, styles: { fontStyle: "italic", fontSize: 8.5, textColor: [122, 75, 0], fillColor: [255, 248, 230], halign: "left" } }]);
+  });
   const foot = [["", "", `Total  ·  ${ls.length} line${ls.length === 1 ? "" : "s"}`, "", "", ...STORES.map(s => by[s] || ""), units, money(dollars)]];
   const align = i => i >= 5 && i <= 10 ? "center" : (i === 3 || i === 4 || i === 11 ? "right" : "left");
   doc.autoTable({
@@ -435,10 +455,23 @@ $("exportPdf").addEventListener("click", () => {
     footStyles: { fillColor: [242, 243, 244], textColor: [23, 24, 27], fontStyle: "bold" },
     columnStyles: { 0: { cellWidth: 48 }, 1: { cellWidth: 78 }, 3: { cellWidth: 46 }, 4: { cellWidth: 46 }, 5: { cellWidth: 30 }, 6: { cellWidth: 30 },
       7: { cellWidth: 30 }, 8: { cellWidth: 30 }, 9: { cellWidth: 30 }, 10: { cellWidth: 34, fontStyle: "bold" }, 11: { cellWidth: 60 } },
-    didParseCell: d => { d.cell.styles.halign = align(d.column.index); },
+    didParseCell: d => { if (d.cell.colSpan === 1) d.cell.styles.halign = align(d.column.index); },
     margin: { left: 36, right: 36, bottom: 46 },
   });
-  const n = doc.internal.getNumberOfPages(), Hh = doc.internal.pageSize.getHeight();
+  const Hh = doc.internal.pageSize.getHeight();
+  const other = allLines().filter(l => !lineQty(l.key) && (S.notes[l.key] || "").trim());
+  if (other.length) {
+    let y2 = doc.lastAutoTable.finalY + 24;
+    if (y2 > Hh - 100) { doc.addPage(); y2 = 50; }
+    doc.setFont("helvetica", "bold"); doc.setFontSize(10); doc.setTextColor(23, 24, 27); doc.text("Notes on items not ordered", 36, y2);
+    doc.autoTable({
+      startY: y2 + 6, head: [["Item #", "Vendor Item", "Description", "Note"]], body: other.map(l => [l.item, l.vendor, descFor(l), S.notes[l.key].trim()]),
+      theme: "grid", styles: { font: "helvetica", fontSize: 8.5, cellPadding: 3.5, lineColor: [215, 216, 219], lineWidth: 0.5, textColor: [23, 24, 27] },
+      headStyles: { fillColor: [90, 92, 98], textColor: 255, fontStyle: "bold" },
+      columnStyles: { 0: { cellWidth: 48 }, 1: { cellWidth: 78 }, 2: { cellWidth: 210 } }, margin: { left: 36, right: 36, bottom: 46 },
+    });
+  }
+  const n = doc.internal.getNumberOfPages();
   for (let p = 1; p <= n; p++) {
     doc.setPage(p); doc.setFont("helvetica", "bold"); doc.setFontSize(8); doc.setTextColor(23, 24, 27);
     doc.text(SPECIAL, 36, Hh - 24);
@@ -462,13 +495,18 @@ $("exportXlsx").addEventListener("click", () => {
     ["Note", H.note],
     ["Inventory report", `Restocking List printed ${S.printed}`],
     [],
-    ["Item #", "Vendor Item", "Description", "Retail", "$Cost", "C", "NH", "LH", "D", "SV", "Qty", "$ Total"],
+    ["Item #", "Vendor Item", "Description", "Retail", "$Cost", "C", "NH", "LH", "D", "SV", "Qty", "$ Total", "Note"],
   ];
   const first = rows.length + 1;
-  ls.forEach(l => { const q = S.qty[l.key] || {}; rows.push([l.item, l.vendor, descFor(l), l.retail || null, lineCost(l), ...STORES.map(s => q[s] || null), null, null]); });
+  ls.forEach(l => { const q = S.qty[l.key] || {}; rows.push([l.item, l.vendor, descFor(l), l.retail || null, lineCost(l), ...STORES.map(s => q[s] || null), null, null, (S.notes[l.key] || "").trim() || null]); });
   const last = rows.length;
   rows.push(["", "", "Total", null, null, null, null, null, null, null, null, null]);
   rows.push([]); rows.push([SPECIAL]);
+  const other = allLines().filter(l => !lineQty(l.key) && (S.notes[l.key] || "").trim());
+  if (other.length) {
+    rows.push([]); rows.push(["Notes on items not ordered"]); rows.push(["Item #", "Vendor Item", "Description", "Note"]);
+    other.forEach(l => rows.push([l.item, l.vendor, descFor(l), S.notes[l.key].trim()]));
+  }
   const ws = XLSX.utils.aoa_to_sheet(rows);
   const cur = "$#,##0.00";
   for (let r = first; r <= last; r++) {
@@ -481,7 +519,7 @@ $("exportXlsx").addEventListener("click", () => {
   "FGHIJ".split("").forEach((col, i) => { ws[`${col}${t}`] = { t: "n", v: by[STORES[i]], f: `SUM(${col}${first}:${col}${last})` }; });
   ws[`K${t}`] = { t: "n", v: units, f: `SUM(K${first}:K${last})` };
   ws[`L${t}`] = { t: "n", v: dollars, f: `SUM(L${first}:L${last})`, z: cur };
-  ws["!cols"] = [10, 16, 36, 9, 9, 6, 6, 6, 6, 6, 7, 11].map(w => ({ wch: w }));
+  ws["!cols"] = [10, 16, 36, 9, 9, 6, 6, 6, 6, 6, 7, 11, 40].map(w => ({ wch: w }));
   const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Order Split");
   const out = XLSX.write(wb, { bookType: "xlsx", type: "array" });
   deliver(new Blob([out], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), baseName() + ".xlsx",
@@ -496,6 +534,7 @@ $("saveDraftFile").addEventListener("click", () => {
 /* ---------- start-up ---------- */
 (async () => {
   try { const s = await store.kvGet("settings"); if (s) settings = Object.assign(settings, s); } catch (e) { /* defaults */ }
+  applyTextSize();
   listDrafts();
   try { const b = await (await fetch("logo.png")).blob(); const r = new FileReader(); r.onload = () => { logoData = r.result; }; r.readAsDataURL(b); } catch (e) { /* export without logo */ }
 })();
