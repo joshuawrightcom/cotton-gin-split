@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <title>Order Split</title>
 <link rel="manifest" href="manifest.webmanifest">
@@ -20,10 +21,10 @@
    TYPE   system sans with tabular figures; LAYOUT top bar, order details, toolbar, one scrolling grid */
 :root{color-scheme:light;--paper:#ffffff;--ink:#17181b;--muted:#6b6f76;--line:#dcdde0;--rule:#2b2d31;--stock:#f2f3f4;--date:#fafafa;
   --qty:#e8eef7;--hl:#ffe680;--hlb:#d9b800;--negbg:#fde2e1;--neg:#c00000;--amber:#fff1cc;--note:#7a4b00;--red:#e54c56;--redink:#c2323d;
-  --head:#2f3136;--focus:rgba(229,76,86,.55);--overbg:rgba(229,76,86,.07);--extra:#f3f6fb}
+  --head:#2f3136;--focus:rgba(229,76,86,.55);--overbg:rgba(229,76,86,.07);--extra:#f3f6fb;--okbg:#d8f1de;--ok:#0f5a27}
 @media (prefers-color-scheme:dark){:root{color-scheme:dark;--paper:#141518;--ink:#ececef;--muted:#9a9ea6;--line:#30333a;--rule:#c9cbd0;
   --stock:#1d1f23;--date:#18191c;--qty:#1c2736;--hl:#5c4c0c;--hlb:#a88d1c;--negbg:#4a1f22;--neg:#ff8f8f;--amber:#45380f;--note:#e6b866;
-  --redink:#ff7b84;--head:#0c0d0f;--extra:#191d24}}
+  --redink:#ff7b84;--head:#0c0d0f;--extra:#191d24;--okbg:#17402a;--ok:#9be3b0}}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
 body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;
@@ -68,6 +69,9 @@ button{cursor:pointer}
     <button class="btn" id="exportXlsx">Excel</button>
     <div class="menu"><button class="btn" id="menuBtn" aria-haspopup="true" aria-expanded="false">More</button>
       <div class="list" id="menuList" hidden>
+        <button id="vendorMenu">Vendor details &amp; buying rules…</button>
+        <button id="worksheetPdf">Paper worksheet (PDF)…</button>
+        <button id="backupMenu">Back up all splits…</button>
         <button id="saveDraftFile">Save draft file…</button>
         <button id="startOver">Clear all quantities</button>
         <button id="closeSheet">Close (back to start)</button>
@@ -95,12 +99,23 @@ button{cursor:pointer}
 .drafts td.n{text-align:right;white-space:nowrap}
 .drafts tr:last-child td{border-bottom:0}
 .empty{padding:16px;color:var(--muted);font-size:14px}
+.bk{display:flex;gap:14px;align-items:center;justify-content:space-between;padding:10px 16px;border-bottom:1px solid var(--line);font-size:14px;color:var(--muted)}
+.bk.due{background:var(--amber);color:var(--note);font-weight:600}
+.bkacts{display:flex;gap:8px 12px;align-items:center;flex-wrap:wrap;justify-content:flex-end;flex:none;max-width:100%}
+.notice{background:var(--amber);color:var(--note);border:1px solid var(--line);border-radius:16px;padding:16px 20px}
+.notice h2{margin:0 0 6px;font-size:18px}.notice p{margin:0 0 12px;font-size:15px;line-height:1.45}.notice .bkacts{justify-content:flex-start}
+#installBtn[hidden]{display:none!important}
 .install{font-size:14px;color:var(--muted);line-height:1.5}
 .install b{color:var(--ink)}
 .linkbtn{border:0;background:none;color:var(--redink);font-weight:600;padding:6px 0}
 </style>
 <main class="home" id="home">
   <div class="wrap">
+    <section class="notice" id="wrongBrowser" role="alert" hidden>
+      <h2>This is Safari. On a MacBook, use Order Split in Chrome.</h2>
+      <p>Splits saved in Chrome do not appear here, and automatic backup only works in Chrome. Close this window and open Order Split from the Dock or Launchpad, or open this page in Chrome.</p>
+      <div class="bkacts"><button class="btn" id="copyAddr" type="button">Copy this page's address</button><button class="linkbtn" id="safariOk" type="button">Keep using Safari on this Mac</button></div>
+    </section>
     <section class="drop" id="drop">
       <h1>Open an inventory report</h1>
       <p>Choose a vendor's Restocking List PDF. The split sheet builds right here: nothing is uploaded, and it works without internet once installed.</p>
@@ -109,10 +124,12 @@ button{cursor:pointer}
       <span class="pill" id="offline"><b></b><span>Checking offline readiness…</span></span>
     </section>
     <section class="card">
-      <h2><span>Splits saved on this device</span><label class="linkbtn">Open a draft file…<input type="file" id="draftInput" accept=".json,application/json" hidden></label></h2>
+      <h2><span>Splits saved on this device</span><label class="linkbtn">Open a draft or backup file…<input type="file" id="draftInput" accept=".json,application/json" hidden></label></h2>
+      <div class="bk" id="bkNote" hidden><span id="bkText" role="status"></span><span class="bkacts"><button class="btn" id="bkAuto" type="button" hidden>Turn on automatic backup…</button><button class="btn" id="bkNow" type="button">Back up now</button><button class="linkbtn" id="bkOff" type="button" hidden>Turn off</button></span></div>
       <div id="draftList"><div class="empty">No saved splits yet.</div></div>
     </section>
-    <p class="install" id="installHint"><b>Install for no-signal use:</b> on iPad, tap Share → Add to Home Screen. On a Mac in Safari, choose File → Add to Dock. Open it once while online, then use the installed app: splits are saved inside it.</p>
+    <p class="install" id="installHint"><b>Install for no-signal use.</b> iPad: in Safari, tap Share → Add to Home Screen. MacBook: in Chrome, use the Install button here, or look for Install in Chrome's menu. Open it once while online, then always use the installed app: splits are saved inside it. On a MacBook, turn on automatic backup once and pick a folder in iCloud Drive or Documents. On an iPad, use Back up now and save the file to Files or iCloud Drive; splits kept in a Safari tab there can be cleared after a week without a visit.
+      <button class="btn primary" id="installBtn" type="button" hidden style="display:block;margin-top:10px">Install Order Split on this computer</button></p>
   </div>
 </main>
 
@@ -122,6 +139,17 @@ button{cursor:pointer}
 .details label{display:grid;gap:3px;font-size:12px;color:var(--muted);font-weight:600}
 .details input,.details select{font-size:16px;min-height:38px;border:1px solid var(--line);border-radius:8px;padding:0 10px;background:var(--paper);color:var(--ink);font-weight:500}
 .details .wide{grid-column:span 2}
+.details .vcell{display:grid;gap:3px;font-size:12px;color:var(--muted);font-weight:600}
+@media (min-width:1180px){.details .vcell{grid-column:span 3}}
+.vbtn{font-size:15px;min-height:38px;border:1px solid var(--line);border-radius:8px;padding:0 10px;background:var(--paper);color:var(--ink);font-weight:500;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+dialog.vd{border:1px solid var(--line);border-radius:16px;padding:20px 22px 0;width:100%;max-width:min(580px,calc(92vw / var(--z,1)));max-height:calc(88vh / var(--z,1));overflow:auto;background:var(--paper);color:var(--ink);zoom:var(--z,1)}
+dialog.vd::backdrop{background:rgba(0,0,0,.45)}
+dialog.vd[open]:not(:modal){position:fixed;top:8vh;left:0;right:0;margin:0 auto;z-index:70;box-shadow:0 20px 60px rgba(0,0,0,.4)}
+.vd h2{margin:0 0 2px;font-size:19px}.vd h3{margin:16px 0 8px;font-size:15px}.vd p{margin:0 0 12px;font-size:13px;color:var(--muted)}
+.vgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px}
+.vgrid label{display:grid;gap:3px;font-size:12px;color:var(--muted);font-weight:600}.vgrid .wide{grid-column:span 2}
+.vgrid input{font-size:16px;min-height:40px;border:1px solid var(--line);border-radius:8px;padding:0 10px;background:var(--paper);color:var(--ink);font-weight:500}
+.vact{position:sticky;bottom:0;display:flex;justify-content:flex-end;padding:12px 0 18px;margin-top:6px;background:var(--paper)}
 .tools{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;padding:8px max(16px,env(safe-area-inset-left));border-bottom:1px solid var(--line)}
 .tools input[type=search]{font-size:16px;min-height:38px;border:1px solid var(--line);border-radius:8px;padding:0 10px;width:220px;background:var(--paper)}
 .tools select{font-size:15px;min-height:38px;border:1px solid var(--line);border-radius:8px;padding:0 8px;background:var(--paper)}
@@ -135,7 +163,10 @@ button{cursor:pointer}
 .totals{margin-left:auto;display:flex;gap:12px;align-items:baseline;font-size:14px;white-space:nowrap}
 .totals span{color:var(--muted)}.totals b{color:var(--ink)}
 .totals .big{font-size:18px}
+.flag{font-style:normal;font-size:13px;font-weight:700;padding:3px 8px;border-radius:999px}
+.flag.bad{background:var(--negbg);color:var(--neg)}.flag.ok{background:var(--okbg);color:var(--ok)}
 .toggle{border:0;background:none;color:var(--redink);font-weight:600;font-size:14px;padding:4px 0}
+.warn{display:flex;gap:14px;align-items:center;justify-content:space-between;padding:8px max(16px,env(safe-area-inset-left));background:var(--amber);color:var(--note);font-size:14px;font-weight:600;border-bottom:1px solid var(--line)}
 </style>
 <section class="sheet" id="sheet" hidden>
   <div class="details" id="details">
@@ -146,6 +177,7 @@ button{cursor:pointer}
     <label>Cancel date<input id="f_cancelDate" type="date"></label>
     <label class="wide">Ship to<select id="f_shipTo"></select></label>
     <label class="wide">Note<input id="f_note" autocomplete="off"></label>
+    <div class="wide vcell"><span>Vendor details &amp; buying rules</span><button class="vbtn" id="vendorBtn" type="button" aria-haspopup="dialog"></button></div>
   </div>
   <div class="tools">
     <button class="toggle" id="detailsToggle" aria-expanded="true">Hide order details</button>
@@ -159,6 +191,7 @@ button{cursor:pointer}
     </select>
     <label class="chk"><input type="checkbox" id="hideInactive" checked>Hide no-activity items</label>
     <label class="chk"><input type="checkbox" id="onlyOrdered">Only ordered</label>
+    <label class="chk"><input type="checkbox" id="suggest">Suggest quantities</label>
     <span class="hid" id="hiddenCount"></span>
     <div class="tsz" id="tsz" role="group" aria-label="Text size"><span>Text size</span><button data-z="1" style="font-size:13px" aria-label="Standard text">A</button><button data-z="1.15" style="font-size:16px" aria-label="Large text">A</button><button data-z="1.3" style="font-size:19px" aria-label="Extra large text">A</button></div>
     <div class="totals" id="totals"></div>
@@ -172,6 +205,8 @@ table.sp{border-collapse:separate;border-spacing:0;width:max-content;min-width:1
 .sp thead tr.g th small{display:block;font-weight:500;opacity:.8;font-size:11px}
 .sp thead tr.c th{top:34px;height:24px;font-size:11.5px;background:var(--stock);color:var(--ink);border-bottom:2px solid var(--rule)}
 .sp thead tr.c th.ly{color:var(--muted)}
+.sp thead abbr{text-decoration:none}
+.sp thead tr.g td{position:sticky;top:0;z-index:5;background:var(--head);border-bottom:0}
 .sp td{padding:0 6px;height:24px;border-bottom:1px solid var(--line);white-space:nowrap}
 .sp td.num,.sp thead tr.c th{padding:0 3px}
 .sp col.st{width:32px}.sp col.it{width:66px}.sp col.ds{width:196px}.sp col.rt{width:58px}.sp col.ct{width:70px}.sp col.fs{width:70px}
@@ -199,7 +234,15 @@ table.sp{border-collapse:separate;border-spacing:0;width:max-content;min-width:1
 .sp td.nb input{width:100%;height:30px;border:1px dashed var(--line);border-radius:7px;padding:0 8px;font-size:16px;background:transparent;color:var(--ink)}
 .sp td.nb input.has{border-style:solid;background:var(--paper);color:var(--note);font-weight:600}
 .sp td.nb input::placeholder{color:var(--muted);font-weight:400}
-.sp td.qt{background:var(--qty)!important;text-align:center;font-size:16px;font-weight:800}
+.sp td.qt{background:var(--qty)!important;text-align:center;font-size:16px;font-weight:800;line-height:1.05}
+.sp td.qt.ok{background:var(--okbg)!important;color:var(--ok)}
+.sp td.qt.bad{background:var(--negbg)!important;color:var(--neg)}
+.sp td.qt small{display:block;font-size:11px;font-weight:700}
+.sp .use{border:1px dashed var(--muted);background:transparent;border-radius:7px;height:28px;padding:0 8px;font-size:13px;font-weight:600;color:var(--muted)}
+.sp td.in input::placeholder{color:var(--muted);font-weight:400;opacity:.75}
+.sp td.pk{padding:3px 4px}
+.sp .pack{width:100%;height:28px;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--muted);font-size:12px;text-align:center;text-align-last:center;padding:0 2px;-webkit-appearance:none;appearance:none}
+.sp .pack.set{border-color:var(--line);color:var(--ink);font-weight:700;background:var(--paper)}
 .sp tbody.extra td.nt input{width:62%}
 .sp tbody.extra td.ds input,.sp tbody.extra td.it input,.sp tbody.extra td.nt input,.sp tbody.extra td.r input{width:100%;font-size:16px;border:1px solid var(--line);border-radius:6px;height:22px;padding:0 4px;background:var(--paper)}
 .sp tbody.extra tr.s td{background:var(--extra)}
@@ -209,8 +252,9 @@ table.sp{border-collapse:separate;border-spacing:0;width:max-content;min-width:1
 .update{position:fixed;right:16px;top:calc(12px + env(safe-area-inset-top));z-index:60}
 @media (max-width:700px){.top .acts .saved{display:none}.totals{margin-left:0}.top img{width:36px}}
 </style>
+  <div class="warn" id="warn" role="alert" hidden><span id="warnText"></span><button class="linkbtn" id="warnClose">Dismiss</button></div>
   <div class="grid" id="grid">
-    <table class="sp" id="tbl">
+    <table class="sp" id="tbl" aria-label="Order split: stock, last sale and order quantity for each store">
       <colgroup id="cols"></colgroup>
       <thead id="thead"></thead>
     </table>
@@ -218,7 +262,26 @@ table.sp{border-collapse:separate;border-spacing:0;width:max-content;min-width:1
   </div>
 </section>
 </div>
-<div class="toast" id="toast" hidden></div>
+<dialog class="vd" id="vendorDlg" aria-labelledby="vdTitle">
+  <h2 id="vdTitle">Vendor</h2>
+  <p>Remembered on this device for this vendor, saved with the split, and printed on the order.</p>
+  <div class="vgrid">
+    <label class="wide">Address<input id="v_address" autocomplete="off"></label>
+    <label class="wide">City, state, zip<input id="v_city" autocomplete="off"></label>
+    <label>Phone<input id="v_phone" inputmode="tel" autocomplete="off"></label>
+    <label>Fax<input id="v_fax" inputmode="tel" autocomplete="off"></label>
+    <label class="wide">E-mail<input id="v_email" inputmode="email" autocapitalize="off" autocorrect="off" autocomplete="off"></label>
+    <label class="wide">Rep or contact<input id="v_rep" autocomplete="off"></label>
+  </div>
+  <h3>Buying rules</h3>
+  <div class="vgrid">
+    <label>Case pack (units)<input id="v_pack" inputmode="numeric" placeholder="none" autocomplete="off"></label>
+    <label>Order minimum ($)<input id="v_min" inputmode="decimal" placeholder="none" autocomplete="off"></label>
+  </div>
+  <p style="margin-top:10px">The case pack applies to every item unless you pick a different pack on the item's Order row. A line's Qty turns green with a tick when it is a full multiple, and red with the nearest full totals when it is not.</p>
+  <div class="vact"><button class="btn primary" id="vdDone" type="button">Done</button></div>
+</dialog>
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 <button class="btn primary update" id="updateBtn" hidden>New version ready: reload</button>
 
 <script src="vendor/pdf.min.js"></script>

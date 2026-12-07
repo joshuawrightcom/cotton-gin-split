@@ -26,8 +26,9 @@
   }
 
   async function parseReport(pdfjsLib, data, onProgress) {
-    const doc = await pdfjsLib.getDocument({ data }).promise;
+    const doc = await pdfjsLib.getDocument({ data, isEvalSupported: false }).promise;
     const rows = []; let vendorNo = null, printed = null, worstSplit = 0;
+    const unknownLocs = {}, unreadable = [];      // report lines the app would otherwise drop or misread without saying so
     for (let pn = 1; pn <= doc.numPages; pn++) {
       const page = await doc.getPage(pn);
       const tc = await page.getTextContent({ disableCombineTextItems: true });
@@ -58,14 +59,23 @@
             put(band(it.x + it.w / 2), it.s.trim());
           }
         }
-        if (!/^(1|3|4|5|6|7|MAIN)$/.test(f.loc || "") || !/^\d{6}$/.test(f.item || "")) continue;
-        rows.push({ page: pn, loc: f.loc, item: f.item, desc: (f.desc || "").replace(/\s+/g, " ").trim(), vendor: (f.vendor || "").trim(),
-          price: parseFloat(f.price), cost: parseFloat(f.cost), oh: parseInt(f.oh, 10), ytd: parseInt(f.ytd, 10),
-          last: f.last || null, first: f.first || null, ly: parseInt(f.ly, 10), oo: parseInt(f.oo, 10), margin: f.margin });
+        if (!/^\d{6}$/.test(f.item || "")) continue;
+        if (!/^(1|3|4|5|6|7|MAIN)$/.test(f.loc || "")) {
+          // looks like an inventory line, but for a location code this app doesn't know (a new store, say)
+          if (/^[A-Za-z0-9]{1,6}$/.test(f.loc || "") && /^-?[\d,]+(\.\d+)?$/.test(f.price || "")) unknownLocs[f.loc] = (unknownLocs[f.loc] || 0) + 1;
+          continue;
+        }
+        const n = k => (f[k] || "").replace(/,/g, "");          // 1,234 reads as 1234, not 1
+        const row = { page: pn, loc: f.loc, item: f.item, desc: (f.desc || "").replace(/\s+/g, " ").trim(), vendor: (f.vendor || "").trim(),
+          price: parseFloat(n("price")), cost: parseFloat(n("cost")), oh: parseInt(n("oh"), 10), ytd: parseInt(n("ytd"), 10),
+          last: f.last || null, first: f.first || null, ly: parseInt(n("ly"), 10), oo: parseInt(n("oo"), 10), margin: f.margin };
+        const clean = ["price", "cost"].every(k => /^-?\d+(\.\d+)?$/.test(n(k))) && ["oh", "ytd", "ly", "oo"].every(k => /^-?\d+$/.test(n(k)));
+        if (!clean && !unreadable.includes(row.item)) unreadable.push(row.item);
+        rows.push(row);
       }
       if (onProgress) onProgress(pn, doc.numPages);
     }
-    return { vendorNo, printed, rows, worstSplit };
+    return { vendorNo, printed, rows, worstSplit, unknownLocs, unreadable };
   }
 
   // ---- rows -> order lines (mirrors build_lines.py) ----
@@ -120,7 +130,7 @@
           key: `${item}#${j + 1}`, item, vendor: rs[0].vendor, desc: rs[0].desc, line: j + 1, nLines: n,
           retail, cost, onOrder: live.reduce((a, r) => a + r.oo, 0), lastSold: lasts.length ? lasts[lasts.length - 1] : null,
           firstSale: firsts.length ? firsts[0] : null, activity: active ? "Active" : "No activity",
-          stores: Object.fromEntries(Object.entries(stores).map(([c, r]) => [c, r ? { oh: r.oh, ytd: r.ytd, ly: r.ly, last: toDate(r.last) } : null])),
+          stores: Object.fromEntries(Object.entries(stores).map(([c, r]) => [c, r ? { oh: r.oh, ytd: r.ytd, ly: r.ly, last: toDate(r.last), oo: r.oo || 0 } : null])),
           notes: notes.join(". "),
         });
       }
